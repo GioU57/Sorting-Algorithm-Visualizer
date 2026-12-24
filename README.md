@@ -8,7 +8,7 @@ This README is a build log for architecture decisions, implementation steps, and
 
 ## How It Works
 
-1. The uploaded image is cropped to a square and split into an N×N grid.
+1. The uploaded image keeps its shape and is split into a grid of square blocks.
 2. Each grid cell becomes one block, filled with the average color of its pixels.
 3. The blocks are shuffled.
 4. A sorting algorithm puts them back in order while the canvas shows every move.
@@ -27,7 +27,8 @@ This README is a build log for architecture decisions, implementation steps, and
 ### Data Contracts
 
 * **Block:** `{ color, home, key }`. `home` is the block's original index and never changes. `key` is the value being sorted.
-* **Position:** a block's array index is its place on screen: `col = i % N`, `row = floor(i / N)`.
+* **Position:** a block's array index is its place on screen: `col = i % cols`, `row = floor(i / cols)`.
+* **Grid:** the slider sets the number of blocks along the image's longer side. The shorter side follows the image's shape, rounded to whole blocks with a minimum of 1. A 1920×1080 image at 128 becomes 128×72.
 * **Operation:** what a sort yields at each step:
   * `{ type: 'compare', i, j }`
   * `{ type: 'swap', i, j }`
@@ -41,6 +42,8 @@ This README is a build log for architecture decisions, implementation steps, and
 | Generators instead of `async`/`await` | Speed, pause, and cancel are all handled in one place |
 | Many steps per frame | A timer after every step would make large sorts take hours |
 | Reassembly as the main mode | The returning picture makes each algorithm's progress easy to see |
+| Keep the image's shape | Cropping to a square would cut off the sides of wide and tall photos |
+| Limits set by total blocks | The number of blocks decides how long a sort takes, whatever the image's shape |
 | Flat-color blocks | Keeps the grid slider's effect obvious |
 | Custom sorts run in a Web Worker | An endless loop in someone's code can be stopped without freezing the page |
 
@@ -51,16 +54,16 @@ This README is a build log for architecture decisions, implementation steps, and
 ### Phase 1: Image to Blocks
 - [ ] **Step 1 — Scaffold the Page**
   - **Target:** `index.html`, `styles.css`
-  - **Goal:** Lay out a 512×512 canvas beside the controls, stacked on small screens.
-  - **Notes / Watch-outs:** Set the canvas size with HTML attributes, because CSS only stretches it. Load `main.js` with `defer`.
+  - **Goal:** Lay out a canvas beside the controls, stacked on small screens.
+  - **Notes / Watch-outs:** Set the canvas's own width and height, because CSS only stretches it. The longer side is 512 pixels, and the shorter side changes with each image. Load `main.js` with `defer`.
 - [ ] **Step 2 — Load an Image**
   - **Target:** `main.js` → `loadImage`
   - **Goal:** Decode the chosen file and keep the original so it can be resampled.
   - **Notes / Watch-outs:** Handle files that aren't images, and allow the same file to be chosen twice.
 - [ ] **Step 3 — Build the Blocks**
   - **Target:** `main.js` → `buildBlocks`
-  - **Goal:** Center-crop the image and average each cell's color, with a slider from 8×8 to 128×128.
-  - **Notes / Watch-outs:** Use power-of-two grids so blocks fit the canvas evenly. Fill the background white first for transparent images.
+  - **Goal:** Average each cell's color, with a slider from 8 to 256 blocks along the longer side.
+  - **Notes / Watch-outs:** Double the count at each slider step so blocks are always a whole number of pixels. Size the canvas to `cols × rows` blocks, and trim any thin sliver left at the image's edges. Fill the background white first for transparent images.
 - [ ] **Step 4 — Draw and Shuffle**
   - **Target:** `main.js` → `drawBlock`, `drawAll`, `shuffle`
   - **Goal:** Draw the mosaic and scramble it with a Fisher–Yates shuffle.
@@ -69,7 +72,7 @@ This README is a build log for architecture decisions, implementation steps, and
 ### Phase 2: Sorting Engine
 - [ ] **Step 5 — Build the Animation Runner**
   - **Target:** `main.js` → `start`, `tick`, `cancel`
-  - **Goal:** Run a set number of generator steps per frame, then repaint only the blocks that changed.
+  - **Goal:** Run a set number of generator steps per frame, then repaint only the blocks that changed. On very fine grids, update the pixels in one batch instead of drawing each block.
   - **Notes / Watch-outs:** Upload, grid change, shuffle, and sort must all cancel the current run first.
 - [ ] **Step 6 — Add Bubble Sort**
   - **Target:** `main.js` → `bubbleSort`
@@ -81,8 +84,9 @@ This README is a build log for architecture decisions, implementation steps, and
   - **Notes / Watch-outs:** Use a middle pivot, since a first or last pivot is slow on sorted input.
 - [ ] **Step 8 — Connect the Controls**
   - **Target:** `index.html` + `main.js`
-  - **Goal:** Wire up the algorithm dropdown, logarithmic speed slider, and buttons.
-  - **Notes / Watch-outs:** Apply each algorithm's grid limit when either the algorithm or the grid changes.
+  - **Goal:** Wire up the algorithm dropdown, logarithmic speed slider, exact speed input, and buttons.
+  - **Speed input:** A number box beside the slider sets the exact steps per frame, from 0.1 to 100,000. The slider covers 1 to 10,000, and changing either one updates the other. A value below 1 waits between steps, so 0.1 means one step every 10 frames.
+  - **Notes / Watch-outs:** Apply each algorithm's block limit when the algorithm, grid, or image changes. Apply a typed speed on Enter or when the box loses focus, and correct empty or out-of-range values. End a frame's steps early if they take longer than about 12 ms, so high speeds don't freeze the page.
 
 ### Phase 3: Expansion & Polish
 - [ ] **Step 9 — Add the Remaining Algorithms**
@@ -95,12 +99,13 @@ This README is a build log for architecture decisions, implementation steps, and
   - **Notes / Watch-outs:** These keys can tie, so equal blocks must never be swapped endlessly. Radix needs integer keys.
 - [ ] **Step 11 — Add Playback and Visual Feedback**
   - **Target:** `main.js`, `styles.css`
-  - **Goal:** Add pause and resume, highlights on active blocks, a finishing sweep, and live counts.
-  - **Notes / Watch-outs:** Repaint highlighted blocks on the next frame so no marks are left behind.
+  - **Goal:** Add pause and resume, highlights on active blocks, a finishing sweep, and live readouts for percent in place, compares, moves, and time taken.
+  - **Notes / Watch-outs:** Repaint highlighted blocks on the next frame so no marks are left behind. Time only runs while a sort is playing: stop it on pause and reset it on shuffle. It depends on the speed slider, so it measures the animation and not the algorithm's real speed.
 - [ ] **Step 12 — Add Complexity Information**
   - **Target:** `index.html` + `main.js`
   - **Goal:** Show best, average, and worst time plus space complexity for the selected algorithm.
-  - **Notes / Watch-outs:** Check the figures against the variant actually implemented.
+  - **Notes / Watch-outs:** Use the complexity table below, and check it against the variant actually implemented.
+  - **Explainer:** Add a "What do these mean?" button at the bottom of the page. It opens a panel that explains time and space complexity in plain words, shows how to work them out from code, and uses the selected algorithm as the example. Use a native `<dialog>`, which handles the Escape key and keyboard focus.
 
 ### Phase 4: Custom Sorts
 - [ ] **Step 13 — Let People Write Their Own Sort**
@@ -109,30 +114,35 @@ This README is a build log for architecture decisions, implementation steps, and
   - **Helpers for the person's code:** `length`, `compare(i, j)`, `swap(i, j)`, `get(i)`, and `set(i, item)`. No generators needed.
   - **How it runs:** The worker runs the code on a copy of the blocks and records each operation. The existing runner then plays the recording back.
   - **Notes / Watch-outs:** Stop the worker after a time limit and cap the number of recorded operations. Show errors beside the editor. Check that the result is sorted and no blocks were lost or duplicated. Start with a working example, save the person's code in the browser, and never automatically run code that came from someone else.
+- [ ] **Step 14 — Estimate a Custom Sort's Complexity**
+  - **Target:** `custom-sort-worker.js` + `main.js`
+  - **Goal:** Run the person's sort at doubling sizes (such as 64 to 1,024 blocks), count its operations, and show the growth curve that fits best.
+  - **Method:** Test shuffled, sorted, and reversed input separately. If doubling the blocks roughly doubles the operations, growth is about O(n). If it quadruples them, growth is about O(n²).
+  - **Notes / Watch-outs:** Label the result "Estimated", because measurements can't prove a Big-O. Only helper calls are counted. Show space as "Not measured", because the page can't see what memory the code uses. Show "Couldn't estimate" if a run hits the time limit.
 
 ---
 
 ## Algorithm Implementation Checklist
 
-The goal is to implement all 20. Grid limits keep the slower algorithms watchable.
+The goal is to implement all 20. Limits are total blocks (`cols × rows`), so they work for any image shape, and they keep the slower algorithms watchable.
 
 ### First Version
-- [ ] **Bubble Sort** (up to 64×64) — Swaps adjacent blocks that are out of order
-- [ ] **Quick Sort** (up to 128×128) — Partitions around a pivot
+- [ ] **Bubble Sort** (up to 4,096 blocks) — Swaps adjacent blocks that are out of order
+- [ ] **Quick Sort** (up to 65,536 blocks) — Partitions around a pivot
 
-### Fast Algorithms (up to 128×128)
+### Fast Algorithms (up to 65,536 blocks)
 - [ ] **Merge Sort** — Merges sorted runs into longer ones
 - [ ] **Heap Sort** — Repeatedly extracts the largest block from a binary heap
 - [ ] **Shell Sort** — Insertion sort over shrinking gaps
 - [ ] **Comb Sort** — Bubble sort over shrinking gaps
-- [ ] **Bitonic Sort** — Sorting network that needs a power-of-two block count
+- [ ] **Bitonic Sort** — Fixed network of compares and swaps (see note below)
 - [ ] **Radix Sort** — Sorts digit by digit without comparing blocks
 - [ ] **Tim Sort** — Hybrid of merge and insertion sort
 - [ ] **Bucket Sort** — Distributes blocks into buckets before sorting
 - [ ] **Counting Sort** — Counts integer keys to find each position
 - [ ] **Pigeonhole Sort** — Maps small integer keys directly to positions
 
-### Quadratic Algorithms (up to 64×64)
+### Quadratic Algorithms (up to 4,096 blocks)
 - [ ] **Selection Sort** — Moves the smallest remaining block into place
 - [ ] **Insertion Sort** — Grows a sorted section one block at a time
 - [ ] **Gnome Sort** — Steps back and forth, swapping adjacent blocks
@@ -141,11 +151,53 @@ The goal is to implement all 20. Grid limits keep the slower algorithms watchabl
 - [ ] **Pancake Sort** — Sorts only by reversing sections from the start
 
 ### Just for Fun
-- [ ] **Stooge Sort** (up to 16×16) — Recursively sorts overlapping two-thirds sections
-- [ ] **Bogo Sort** (2×2) — Shuffles until sorted
+- [ ] **Stooge Sort** (up to 256 blocks) — Recursively sorts overlapping two-thirds sections
+- [ ] **Bogo Sort** (4 blocks) — Shuffles until sorted. Needs its own tiny grid, below the slider's minimum
 
 ### Custom
 - [ ] **Your Own Sort** — Written by the person using the page (see Step 13)
+
+### Bitonic Sort and Image Shape
+The usual bitonic sort only works with a power-of-two number of blocks, and a grid like 128×72 (9,216 blocks) isn't one. Two ways to handle it:
+* **Crop to a square for bitonic only.** This is the simplest, and is the plan for the first version.
+* **Use the variant where every comparison points the same way.** It works with any number of blocks by skipping partners past the end, so the full image can be kept.
+
+---
+
+## Complexity Reference
+
+`n` is the number of blocks, `k` is the key range (or the bucket count for bucket sort), `d` is the number of digits, and `b` is the radix base. Space means extra memory beyond the blocks themselves.
+
+| Algorithm | Best | Average | Worst | Space |
+|---|---|---|---|---|
+| Bubble | O(n) | O(n²) | O(n²) | O(1) |
+| Quick | O(n log n) | O(n log n) | O(n²) | O(log n) |
+| Merge | O(n log n) | O(n log n) | O(n log n) | O(n) |
+| Heap | O(n log n) | O(n log n) | O(n log n) | O(1) |
+| Shell | O(n log n) | Depends on gaps | O(n²) | O(1) |
+| Comb | O(n log n) | O(n²) | O(n²) | O(1) |
+| Bitonic | O(n log² n) | O(n log² n) | O(n log² n) | O(1) |
+| Radix | O(d(n + b)) | O(d(n + b)) | O(d(n + b)) | O(n + b) |
+| Tim | O(n) | O(n log n) | O(n log n) | O(n) |
+| Bucket | O(n + k) | O(n + k) | O(n²) | O(n + k) |
+| Counting | O(n + k) | O(n + k) | O(n + k) | O(n + k) |
+| Pigeonhole | O(n + k) | O(n + k) | O(n + k) | O(n + k) |
+| Selection | O(n²) | O(n²) | O(n²) | O(1) |
+| Insertion | O(n) | O(n²) | O(n²) | O(1) |
+| Gnome | O(n) | O(n²) | O(n²) | O(1) |
+| Cocktail Shaker | O(n) | O(n²) | O(n²) | O(1) |
+| Odd-Even | O(n) | O(n²) | O(n²) | O(1) |
+| Pancake | O(n²) | O(n²) | O(n²) | O(1) |
+| Stooge | O(n^2.71) | O(n^2.71) | O(n^2.71) | O(log n) |
+| Bogo | O(n) | O(n × n!) | Unbounded | O(1) |
+| Your Own Sort | Estimated | Estimated | Estimated | Not measured |
+
+These figures assume:
+* Bubble, cocktail shaker, and odd-even stop early after a pass with no swaps.
+* Quick sort handles the smaller side first. Otherwise its worst-case space is O(n).
+* Heap and bitonic use loops instead of recursion.
+* Shell sort halves its gap each round.
+* Bucket sort's average assumes evenly spread keys and about as many buckets as blocks.
 
 ---
 
@@ -158,5 +210,5 @@ The algorithm selection is based on [Sort Visualizer](https://sortvisualizer.com
 ## Changelog
 
 ### [Unreleased]
-* **2026-12-24:** Changed the concept from sorting bars to reassembling images. Replaced the DOM and `async`/`await` plan with canvas and generators, expanded the roadmap to 13 steps, and added odd-even, pancake, comb, stooge, and bogo sort. Set the goal of implementing all 20 algorithms plus custom sorts written by the person using the page.
+* **2026-12-24:** Changed the concept from sorting bars to reassembling images. Replaced the DOM and `async`/`await` plan with canvas and generators, expanded the roadmap to 14 steps, and added odd-even, pancake, comb, stooge, and bogo sort. Set the goal of implementing all 20 algorithms plus custom sorts written by the person using the page. Images now keep their shape instead of being cropped to a square, grids go up to 256 blocks on the longer side, and limits count total blocks. Added a complexity reference and a plan to estimate complexity for custom sorts.
 * **2026-12-12:** Initialized repository and drafted 7-step implementation plan.
