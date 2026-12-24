@@ -15,6 +15,16 @@ This README is a build log for architecture decisions, implementation steps, and
 
 ---
 
+## How I'm Building It
+
+I'm writing the visualizer's code myself, with [Claude Code](https://claude.com/claude-code) as a guide. It helps me work through ideas, explains the concepts, lays out the next step, and checks what I wrote. I do the coding in `index.html`, `styles.css`, and `main.js`.
+
+Claude also wrote this README's plan from our discussions, and built a separate example page that I'm using as a visual reference. The example's code isn't in this repo.
+
+The guiding comes from a skill in this repo, [`guideme`](.claude/skills/guideme/SKILL.md), which tells Claude to explain a change instead of writing it for me.
+
+---
+
 ## Project Architecture
 
 * **Tech Stack:** HTML5, CSS3, and vanilla JavaScript (ES6+), with no build step
@@ -210,5 +220,5 @@ The algorithm selection is based on [Sort Visualizer](https://sortvisualizer.com
 ## Changelog
 
 ### [Unreleased]
-* **2026-12-24:** Changed the concept from sorting bars to reassembling images. Replaced the DOM and `async`/`await` plan with canvas and generators, expanded the roadmap to 14 steps, and added odd-even, pancake, comb, stooge, and bogo sort. Set the goal of implementing all 20 algorithms plus custom sorts written by the person using the page. Images now keep their shape instead of being cropped to a square, grids go up to 256 blocks on the longer side, and limits count total blocks. Added a complexity reference and a plan to estimate complexity for custom sorts.
+* **2026-12-24:** Changed the concept from sorting bars to reassembling images. Replaced the DOM and `async`/`await` plan with canvas and generators, expanded the roadmap to 14 steps, and added odd-even, pancake, comb, stooge, and bogo sort. Set the goal of implementing all 20 algorithms plus custom sorts written by the person using the page. Images now keep their shape instead of being cropped to a square, grids go up to 256 blocks on the longer side, and limits count total blocks. Added a complexity reference and a plan to estimate complexity for custom sorts. Moved the `guideme` skill to `.claude/skills` and described how Claude is used.
 * **2026-12-12:** Initialized repository and drafted 7-step implementation plan.
